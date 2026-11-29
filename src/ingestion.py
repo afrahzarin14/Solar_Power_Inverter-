@@ -208,6 +208,40 @@ def complete_q2(state, output_dir):
         raise ValueError("Clean CSV verifcation failed")
 
 
+class SolarInverterDiagnostics:
+    def __init__(self):
+        self._records =[]
+        self._faults=[]
+    def load_from_csv(self,file_path):
+        with open(file_path,"r", newline="",encoding="utf-8") as file:
+            reader = csv.DictReader(file)
+            self._records=list(reader)
+        self._faults=[]
+        return len(self._records)
+
+    def detect_inverter_faults(self,min_efficiency =0.88):
+        if min_efficiency <=0:
+            raise ValueError("Minimum efficiency must be positive")
+        self._faults =[]
+        for row in self._records:
+            dc= float(row["DC_POWER"])
+            ac= float(row["AC_POWER"])
+
+            if dc<=0:
+                continue
+            efficiency =ac/dc
+            if efficiency<min_efficiency:
+                self._faults.append({"inverter":row["SOURCE_KEY"],"efficiency":round(efficiency,4)})
+        return self._faults
+
+    def summary_report(self):
+        inverters = {row["SOURCE_KEY"] for row in self._records}
+        summary = {
+            "Total records": len(self._records),
+            "Inverters": len(inverters),
+            "Readings below threshold": len(self._faults)}
+        return summary
+
 
 if __name__ == "__main__":
         state = process_solar_data(
