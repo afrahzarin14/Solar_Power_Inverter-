@@ -1,5 +1,5 @@
 import numpy as np
-
+import pandas as pd
 # Q4 - Calculate raw AC/DC power ratio
 def calculate_raw_ratio(dc_power, ac_power):
     dc = np.asarray(dc_power, dtype=float)
@@ -41,6 +41,70 @@ def fit_dc_power(irradiation, module_temperature, dc_power):
     coefficients, _, _, _ = np.linalg.lstsq(X, dc[valid], rcond=None)
     return coefficients
 
+#Q7 - Calculate each inverter's daily yield
+def summarize_daily_yield(records):
+    df = pd.DataFrame(records).copy()
+    df["DATE_TIME"] = pd.to_datetime(
+        df["DATE_TIME"], format="%Y-%m-%d %H:%M")
+    df["DATE"] = df["DATE_TIME"].dt.date
+    daily = df.groupby(
+        ["PLANT_ID", "SOURCE_KEY", "DATE"],
+        as_index=False
+    )["DAILY_YIELD"].max()
+    return daily
+
+#Q7 - Audit missing 15-minute readings
+def audit_missing_intervals(records):
+    df = pd.DataFrame(records).copy()
+    df["DATE_TIME"] = pd.to_datetime(
+        df["DATE_TIME"], format="%Y-%m-%d %H:%M"
+    )
+    df["DATE"] = df["DATE_TIME"].dt.date
+    results = []
+
+    for (plant, inverter, day), group in df.groupby(
+        ["PLANT_ID", "SOURCE_KEY", "DATE"]
+    ):
+        times = group["DATE_TIME"].drop_duplicates().sort_values()
+        expected = pd.date_range(
+            start=times.min(),
+            end=times.max(),
+            freq="15min"
+        )
+
+        recorded = pd.Series(1, index=times)
+        missing = recorded.reindex(expected).isna().sum()
+
+        results.append({
+            "PLANT_ID": plant,
+            "SOURCE_KEY": inverter,
+            "DATE": day,
+            "MISSING_INTERVALS": int(missing)
+        })
+    return pd.DataFrame(results)
+
+# Q7 - Identify consistently underperforming inverters
+def find_underperforming_inverters(records):
+    daily = summarize_daily_yield(records)
+    daily["PLANT_MEDIAN"] = daily.groupby(
+        ["PLANT_ID", "DATE"]
+    )["DAILY_YIELD"].transform("median")
+    
+    daily["BELOW_MEDIAN"] = (
+        daily["DAILY_YIELD"] < daily["PLANT_MEDIAN"]
+    )
+    result = daily.groupby(
+        ["PLANT_ID", "SOURCE_KEY"], as_index=False
+    ).agg(
+        DAYS=("DATE", "nunique"),
+        DAYS_BELOW_MEDIAN=("BELOW_MEDIAN", "sum")
+    )
+    result["UNDERPERFORMING"] = (
+        (result["DAYS"] >= 2) &
+        (result["DAYS_BELOW_MEDIAN"] == result["DAYS"])
+    )
+    return result
+
 if __name__ == "__main__":
     #Q4 test- Test using measurements with known results
     dc_test = np.array([100, 120, 0, 80])
@@ -80,3 +144,55 @@ if __name__ == "__main__":
         "Q6 verification passed:",
         np.allclose(coefficients, [10, -2, 100])
     )
+
+    #Q7 test
+    sample = [
+        {"DATE_TIME": "2020-05-15 09:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "DAILY_YIELD": 4},
+        {"DATE_TIME": "2020-05-15 09:15", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "DAILY_YIELD": 9},
+        {"DATE_TIME": "2020-05-15 09:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "DAILY_YIELD": 3},
+        {"DATE_TIME": "2020-05-15 09:15", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "DAILY_YIELD": 7},
+    ]
+    print("\nQ7 daily yield summary:")
+    print(summarize_daily_yield(sample).to_string(index=False))
+
+    #Q7 missing-interval test
+    gap_sample = [
+        {"DATE_TIME": "2020-05-15 09:00",
+         "PLANT_ID": "A", "SOURCE_KEY": "INV1"},
+        {"DATE_TIME": "2020-05-15 09:30",
+         "PLANT_ID": "A", "SOURCE_KEY": "INV1"}
+    ]
+    gap_result = audit_missing_intervals(gap_sample)
+    print("\nQ7 missing-interval audit:")
+    print(gap_result.to_string(index=False))
+    print(
+        "Q7 missing-interval test passed:",
+        gap_result["MISSING_INTERVALS"].iloc[0] == 1
+    )
+
+    #Q7 underperforming inverter test
+    performance_sample = [
+        {"DATE_TIME": "2020-05-15 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "DAILY_YIELD": 12},
+        {"DATE_TIME": "2020-05-15 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "DAILY_YIELD": 10},
+        {"DATE_TIME": "2020-05-15 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV3", "DAILY_YIELD": 4},
+
+        {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "DAILY_YIELD": 13},
+        {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "DAAILY_YIELD": 11},
+        {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV3", "DAILY_YIELD": 5},
+    ]
+    
+    performance_result = find_underperforming_inverters(
+        performance_sample
+    )
+    print("\nQ7 underperforming inverter summary:")
+    print(performance_result.to_string(index=False))
