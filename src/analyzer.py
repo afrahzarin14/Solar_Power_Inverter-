@@ -45,7 +45,7 @@ def fit_dc_power(irradiation, module_temperature, dc_power):
 def summarize_daily_yield(records):
     df = pd.DataFrame(records).copy()
     df["DATE_TIME"] = pd.to_datetime(
-        df["DATE_TIME"], format="%Y-%m-%d %H:%M")
+        df["DATE_TIME"], format="ISO8601")
     df["DATE"] = df["DATE_TIME"].dt.date
     daily = df.groupby(
         ["PLANT_ID", "SOURCE_KEY", "DATE"],
@@ -57,7 +57,7 @@ def summarize_daily_yield(records):
 def audit_missing_intervals(records):
     df = pd.DataFrame(records).copy()
     df["DATE_TIME"] = pd.to_datetime(
-        df["DATE_TIME"], format="%Y-%m-%d %H:%M"
+        df["DATE_TIME"], format="ISO8601"
     )
     df["DATE"] = df["DATE_TIME"].dt.date
     results = []
@@ -141,7 +141,7 @@ def create_solar_pivot(records):
 def reshape_daily_ac_power(records):
     df = pd.DataFrame(records).copy()
     df["DATE_TIME"] = pd.to_datetime(
-        df["DATE_TIME"], format="%Y-%m-%d %H:%M"
+        df["DATE_TIME"], format="ISO8601"
     )
     df["DATE"] = df["DATE_TIME"].dt.date
     # Calculate mean AC power for each inverter per day
@@ -262,7 +262,7 @@ if __name__ == "__main__":
         {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
          "SOURCE_KEY": "INV1", "DAILY_YIELD": 13},
         {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
-         "SOURCE_KEY": "INV2", "DAAILY_YIELD": 11},
+         "SOURCE_KEY": "INV2", "DAILY_YIELD": 11},
         {"DATE_TIME": "2020-05-16 16:00", "PLANT_ID": "A",
          "SOURCE_KEY": "INV3", "DAILY_YIELD": 5},
     ]
