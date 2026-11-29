@@ -137,6 +137,50 @@ def create_solar_pivot(records):
     )
     return pivot
 
+# Q9 - Reshape daily inverter AC power data
+def reshape_daily_ac_power(records):
+    df = pd.DataFrame(records).copy()
+    df["DATE_TIME"] = pd.to_datetime(
+        df["DATE_TIME"], format="%Y-%m-%d %H:%M"
+    )
+    df["DATE"] = df["DATE_TIME"].dt.date
+    # Calculate mean AC power for each inverter per day
+    daily = df.groupby(
+        ["PLANT_ID", "DATE", "SOURCE_KEY"],
+        as_index=False
+    )["AC_POWER"].mean()
+    # Create wide format
+    wide = daily.pivot(
+        index=["PLANT_ID", "DATE"],
+        columns="SOURCE_KEY",
+        values="AC_POWER"
+    ).reset_index()
+    # Convert wide format to long format
+    long = pd.melt(
+        wide,
+        id_vars=["PLANT_ID", "DATE"],
+        var_name="SOURCE_KEY",
+        value_name="MEAN_AC_POWER"
+    )
+    return long.dropna(subset=["MEAN_AC_POWER"])
+
+# Q9 - Rank the highest-performing inverters
+def rank_top_inverters(records, top_n=5):
+    long = reshape_daily_ac_power(records)
+    summary = long.groupby(
+        ["PLANT_ID", "SOURCE_KEY"], as_index=False
+    ).agg(
+        DAYS=("DATE", "nunique"),
+        AVG_AC_POWER=("MEAN_AC_POWER", "mean")
+    )
+    results = []
+
+    for plant, group in summary.groupby("PLANT_ID"):
+        eligible = group[group["DAYS"] >= 2]
+        top = eligible.nlargest(top_n, "AVG_AC_POWER")
+        results.append(top)
+    return pd.concat(results, ignore_index=True)
+
 if __name__ == "__main__":
     #Q4 test- Test using measurements with known results
     dc_test = np.array([100, 120, 0, 80])
@@ -268,4 +312,37 @@ if __name__ == "__main__":
     print(
         "Q8 pivot test passed:",
         np.isclose(pivot_result.loc["Moderate", "Warm"], 35)
+    )
+
+    #Q9 test
+    q9_sample = [
+        {"DATE_TIME": "2020-05-15 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "AC_POWER": 12},
+        {"DATE_TIME": "2020-05-15 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "AC_POWER": 8},
+        {"DATE_TIME": "2020-05-15 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV3", "AC_POWER": 5},
+        {"DATE_TIME": "2020-05-16 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV1", "AC_POWER": 15},
+        {"DATE_TIME": "2020-05-16 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV2", "AC_POWER": 9},
+        {"DATE_TIME": "2020-05-16 12:00", "PLANT_ID": "A",
+         "SOURCE_KEY": "INV3", "AC_POWER": 4}
+    ]
+    q9_result = reshape_daily_ac_power(q9_sample)
+    print("\nQ9 reshape inverter data:")
+    print(q9_result.to_string(index=False))
+    print(
+        "Q9 reshape test passed:",
+        len(q9_result) == 6
+    )
+
+    #Q9 - Test inverter ranking
+    ranking = rank_top_inverters(q9_sample)
+    print("\nQ9 inverter ranking:")
+    print(ranking.to_string(index=False))
+    print(
+        "Q9 ranking test passed:",
+        ranking.iloc[0]["SOURCE_KEY"] == "INV1"
+        and len(ranking) == 3
     )
