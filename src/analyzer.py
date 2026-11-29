@@ -105,6 +105,38 @@ def find_underperforming_inverters(records):
     )
     return result
 
+# Q8 - Categorize irradiation and module temperature
+def categorize_solar_conditions(records):
+    df = pd.DataFrame(records).copy()
+    # Keep daylight readings
+    df = df[df["IRRADIATION"] > 0].copy()
+    # Divide irradiation into threee groups
+    df["IRRADIATION_LEVEL"] = pd.cut(
+        df["IRRADIATION"],
+        bins=[0, 0.3, 0.7, float("inf")],
+        labels=["Low", "Moderate", "Peak"]
+    )
+    # Divide module temperature into three groups
+    df["TEMPERATURE_LEVEL"] = pd.cut(
+        df["MODULE_TEMPERATURE"],
+        bins=[-float("inf"), 25, 40, float("inf")],
+        labels=["Cool", "Warm", "Hot"]
+    )
+    return df
+
+# Q8 - Create irradiation-temperature pivot table
+def create_solar_pivot(records):
+    df = categorize_solar_conditions(records)
+
+    pivot = df.pivot_table(
+        index="IRRADIATION_LEVEL",
+        columns="TEMPERATURE_LEVEL",
+        values="AC_POWER",
+        observed=False,
+        margins=True
+    )
+    return pivot
+
 if __name__ == "__main__":
     #Q4 test- Test using measurements with known results
     dc_test = np.array([100, 120, 0, 80])
@@ -196,3 +228,44 @@ if __name__ == "__main__":
     )
     print("\nQ7 underperforming inverter summary:")
     print(performance_result.to_string(index=False))
+
+    #Q8 test
+    q8_sample = [
+        {"IRRADIATION": 0.15, "MODULE_TEMPERATURE": 20, "AC_POWER": 10},
+        {"IRRADIATION": 0.50, "MODULE_TEMPERATURE": 32, "AC_POWER": 40},
+        {"IRRADIATION": 0.90, "MODULE_TEMPERATURE": 46, "AC_POWER": 75}
+    ]
+    q8_result = categorize_solar_conditions(q8_sample)
+    print("\nQ8nsolar categories:")
+    print(q8_result[
+        ["IRRADIATION_LEVEL", "TEMPERATURE_LEVEL"]
+    ].to_string(index=False))
+    print(
+        "Q8 category test passed:",
+        q8_result["IRRADIATION_LEVEL"].astype(str).tolist()
+        == ["Low", "Moderate", "Peak"]
+    )
+
+    #Q8 pivot table test
+    q8_pivot_sample = [
+        {"IRRADIATION": i, "MODULE_TEMPERATURE": t, "AC_POWER": p}
+        for i, t, p in [
+            (0.15, 20, 10),
+            (0.15, 32, 15),
+            (0.15, 46, 20),
+            (0.50, 20, 30),
+            (0.50, 32, 35),
+            (0.50, 46, 40),
+            (0.90, 20, 60),
+            (0.90, 32, 65),
+            (0.90, 46, 70)
+        ]
+    ]
+
+    pivot_result = create_solar_pivot(q8_pivot_sample)
+    print("\nQ8 irradiation-temperature pivot table:")
+    print(pivot_result.round(2))
+    print(
+        "Q8 pivot test passed:",
+        np.isclose(pivot_result.loc["Moderate", "Warm"], 35)
+    )
