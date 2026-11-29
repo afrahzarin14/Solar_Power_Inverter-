@@ -24,7 +24,7 @@ def process_solar_data(generation_path,weather_path,output_dir):
         for line,row in enumerate(csv.DictReader(file),start=2):
             try:
                 date = datetime.strptime(row["DATE_TIME"] ,"%Y-%m-%d %H:%M:%S")
-                plant = row["PLANT_ID"].strip()
+                plant = (row.get("PLANT_ID") or "").strip()
                 if not plant:
                     raise ValueError("Missing plant ID")
                 weather_data[(plant,date)] = {"IRRADIATION": number(row,"IRRADIATION",True),
@@ -39,7 +39,8 @@ def process_solar_data(generation_path,weather_path,output_dir):
             total +=1
             try:
                 date = datetime.strptime(row["DATE_TIME"],"%d-%m-%Y %H:%M")
-                plant,inverter = row["PLANT_ID"].strip() , row["SOURCE_KEY"].strip()
+                plant = (row.get("PLANT_ID") or "").strip()
+                inverter = (row.get("SOURCE_KEY") or "").strip()
                 if not plant or not inverter:
                     raise ValueError("Missing plant or inverter ID")
                 timestamps[(plant,inverter)].add(date)
@@ -234,7 +235,8 @@ class SolarInverterDiagnostics:
         for row in self._records:
             dc= float(row["DC_POWER"])
             ac= float(row["AC_POWER"])
-
+            if not math.isfinite(dc) or not math.isfinite(ac):
+                continue
             if dc<=0:
                 continue
             efficiency = ac / (dc/ self.dc_scale_factor)
