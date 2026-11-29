@@ -20,12 +20,34 @@ def detect_high_temprature(module_temperature):
     temperatures = np.asarray(module_temperature, dtype=float)
     high_temp = np.isfinite(temperatures) & (temperatures > 45)
     return high_temp
+# Q5 - Seprate possible thermal derating from zero-output faults
+def classify_possible_faults(dc_power, ac_power, irradiation, module_temperature, dc_scale_factor=1.0):
+    dc = np.asarray(dc_power, dtype=float)
+    ac = np.asarray(ac_power, dtype=float)
+    sunlight = np.asarray(irradiation, dtype=float)
+    temp = np.asarray(module_temperature, dtype=float)
+    if not np.isfinite(dc_scale_factor) or dc_scale_factor <= 0:
+        raise ValueError("DC scale factor must be positive and finite")
+    
+    if not (dc.shape == ac.shape == sunlight.shape == temp.shape):
+        raise ValueError("all input arrays must have the same shape")
+    valid = (
+        np.isfinite(dc) & np.isfinite(ac)
+        & np.isfinite(sunlight) & np.isfinite(temp)
+    )
+    daylight = valid & (sunlight > 0) & (dc > 0)
+    ratio = calculate_raw_ratio(dc, ac) * dc_scale_factor
+    possible_thermal = (daylight & (temp > 45) & (ac > 0) & (ratio < 0.88))
+    possible_trip = daylight & (ac == 0)
+    return possible_thermal, possible_trip
 
 # Q6 - Model DC power using least squares
 def fit_dc_power(irradiation, module_temperature, dc_power):
     sunlight = np.asarray(irradiation, dtype=float)
     temperature = np.asarray(module_temperature, dtype=float)
     dc = np.asarray(dc_power, dtype=float)
+    if not (sunlight.shape == temperature.shape == dc.shape):
+        raise ValueError("Input arrays must have the same shape")
     if sunlight.shape != temperature.shape or sunlight.shape != dc.shape:
         raise ValueError("Input arrays must have the same shape")
     valid = np.isfinite(sunlight) & np.isfinite(temperature) & np.isfinite(dc)
@@ -40,6 +62,23 @@ def fit_dc_power(irradiation, module_temperature, dc_power):
 
     coefficients, _, _, _ = np.linalg.lstsq(X, dc[valid], rcond=None)
     return coefficients
+
+# Q6 - evalute the fitted DC power model
+def evaluate_dc_model(irradiation, module_temperature, dc_power):
+    sunlight = np.asarray(irradiation, dtype=float)
+    temp = np.asarray(module_temperature, dtype=float)
+    dc = np.asarray(dc_power, dtype=float)
+    valid = np.isfinite(sunlight) & np.isfinite(temp) & np.isfinite(dc)
+    coefficients = fit_dc_power(
+        sunlight[valid], temp[valid], dc[valid]
+    )
+    X = np.column_stack((sunlight[valid], temp[valid], np.ones(np.sum(valid))))
+    predicted = X @ coefficients
+    actual = dc[valid]
+    ss_res = np.sum((actual - predicted)**2)
+    ss_total = np.sum((actual - np.mean(actual))**2)
+    r2 = 1 - ss_res / ss_total if ss_total > 0 else np.nan
+    return coefficients, r2
 
 #Q7 - Calculate each inverter's daily yield
 def summarize_daily_yield(records):
@@ -192,6 +231,14 @@ if __name__ == "__main__":
         "Q4 Verification passed:",
         np.allclose(actual, expected, equal_nan=True)
     )
+
+    # Q4 - Verify daylight average with known sample values
+    irradiation_test = np.array([0.5, 0.6, 0.0, 0.8])
+    daylight_ratios = np.where(irradiation_test > 0, actual, np.nan)
+    daylight_avg = np.nanmean(daylight_ratios)
+    benchmark = np.mean([0.95, 110/120, 0.90])
+    assert np.allclose(daylight_avg, benchmark)
+    print("Q4 daylight average verification: PASSED")
 
     # Q5 test
     temp_test =np.array([35, 45, 46, 51, np.nan])
