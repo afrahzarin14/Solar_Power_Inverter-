@@ -209,9 +209,17 @@ def complete_q2(state, output_dir):
 
 
 class SolarInverterDiagnostics:
-    def __init__(self):
-        self._records =[]
-        self._faults=[]
+
+    # Plant 1 and Plant 2 have approximately 10x different AC/DC ratios.
+    # The Plant 1 scaling factor is inferred, not officially verified.
+    
+    def __init__(self, dc_scale_factor=1.0):
+        if not math.isfinite(dc_scale_factor) or dc_scale_factor <= 0:
+            raise ValueError("DC scale factor must be positive")
+        self.dc_scale_factor = dc_scale_factor
+        self._records = []
+        self._faults = []
+
     def load_from_csv(self,file_path):
         with open(file_path,"r", newline="",encoding="utf-8") as file:
             reader = csv.DictReader(file)
@@ -229,7 +237,7 @@ class SolarInverterDiagnostics:
 
             if dc<=0:
                 continue
-            efficiency =ac/dc
+            efficiency = ac / (dc/ self.dc_scale_factor)
             if efficiency<min_efficiency:
                 self._faults.append({"inverter":row["SOURCE_KEY"],"efficiency":round(efficiency,4)})
         return self._faults
