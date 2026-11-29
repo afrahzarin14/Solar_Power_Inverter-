@@ -1,5 +1,5 @@
-import csv 
-import math 
+import csv
+import math
 from collections import defaultdict
 from datetime import datetime , timedelta
 from pathlib import Path
@@ -30,7 +30,7 @@ def process_solar_data(generation_path,weather_path,output_dir):
                 weather_data[(plant,date)] = {"IRRADIATION": number(row,"IRRADIATION",True),
                                               "MODULE_TEMPERATURE": number(row,"MODULE_TEMPERATURE"),
                                               "AMBIENT_TEMPERATURE":number(row,"AMBIENT_TEMPERATURE")}
-            
+
             except(ValueError,KeyError,TypeError) as error:
                 faults.append(f"Weather row{line}: {error}")
 
@@ -38,7 +38,7 @@ def process_solar_data(generation_path,weather_path,output_dir):
         for line , row in enumerate(csv.DictReader(file),start=2):
             total +=1
             try:
-                date = datetime.strptime(row["DATE_TIME"],"%d-%m-%Y %H:%M")  
+                date = datetime.strptime(row["DATE_TIME"],"%d-%m-%Y %H:%M")
                 plant,inverter = row["PLANT_ID"].strip() , row["SOURCE_KEY"].strip()
                 if not plant or not inverter:
                     raise ValueError("Missing plant or inverter ID")
@@ -53,13 +53,13 @@ def process_solar_data(generation_path,weather_path,output_dir):
 
                 if dc<0 and irradiation ==0:
                     reason ="Night-time negative DC power"
-                elif dc <0 or ac <0 : 
+                elif dc <0 or ac <0 :
                     reason ="Negative power"
                 elif weather is None:
                     reason ="Missing weather data"
                 else:
                     reason=None
-                
+
                 if reason:
                     faults.append(f"Row{line}:{reason},Inverter:{inverter},Date:{date}")
                     continue
@@ -76,7 +76,7 @@ def process_solar_data(generation_path,weather_path,output_dir):
             except(ValueError,KeyError,TypeError) as error:
                 faults.append(
                     f"Row {line}: {error}, Inverter: {row.get('SOURCE_KEY','Unknow')}"
-                )  
+                )
 
     output_dir=Path(output_dir)
     output_dir.mkdir(parents=True,exist_ok=True)
@@ -99,21 +99,119 @@ def process_solar_data(generation_path,weather_path,output_dir):
            "valid_rows": valid_rows, "faults":faults,
            "total": total, "valid": valid,
            }
+
+def complete_q2(state, output_dir):
+    valid_rows= state["valid_rows"]
+
+    clean = [row for row in valid_rows if row["IRRADIATION"] >0]
+    print("Q2 clean daylight records:",len(clean))
+    missing_count=0
+    gap_count =0
+    unverified_count=0
+
+    for(plant,inverter),readings in state["timestamps"].items():
+        times = sorted(readings)
+        for before,after in zip (times,times[1:]):
+            if after-before >STEP:
+                gap_count+= 1
+                missing_time =before +STEP
+                while missing_time < after:
+                    weather = state["weather"].get((plant,missing_time))
+
+                    if weather is None:
+                        unverified_count+=1
+                    elif weather ["IRRADIATION"]>0:
+                        missing_count +=1
+                        state["faults"].append(
+                            f"Inverter {inverter}: Missing daylight reading at {missing_time}")
+
+                    missing_time += STEP
+    print("Timestamp gaps detected:",gap_count)
+    print("Missing 15-minute intervals:",missing_count)
+    print("Intervals without weater evidence :",unverified_count)
+
+    zero_output =[]
+    for row in clean:
+        if row["AC_POWER"]==0:
+            zero_output.append(row)
+    print("Zero-output daylight readings:",len(zero_output))
+    zero_by_inverter = defaultdict(list)
+
+    for row in zero_output:
+        key =(row["PLANT_ID"],row["SOURCE_KEY"])
+        date = datetime.strptime(row["DATE_TIME"], "%Y-%m-%d %H:%M:%S")
+        zero_by_inverter[key].append(date)
+
+    zero_periods =[]
+    for (plant,inverter),times in zero_by_inverter.items():
+        times.sort()
+        start = previous = times[0]
+        count =1
+        for current in times[1:]:
+            if current - previous ==STEP:
+                count +=1
+            else:
+                if count>=3:
+                    zero_periods.append((plant,inverter,start,previous,count))
+                start,count = current,1
+            previous=current
+
+    if count>=3:
+
+                zero_periods.append((plant,inverter,start,previous,count))
+    for plant,inverter,start,end,count in zero_periods:
+        state["faults"].append(f"Inverter{inverter}: Continuous zero AC output"
+                               f"from {start} to {end}, Consecutive readings:{count}")
+    print("Continuous zero-output periods:", len(zero_periods))
+
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    csv_path = output_dir /"clean_solar_power.csv"
+    with open(csv_path ,"w", newline ="", encoding ="utf-8") as file:
+        writer = csv.DictWriter(file,fieldnames =COLUMNS)
+        writer.writeheader()
+        writer.writerows(clean)
+    print("Clean CSV saved:",csv_path)
+    print("Records exported :", len(clean))
+
+    audit_path = output_dir /"solar_inverter_audit.log"
+    with open(audit_path ,"w", encoding ="utf-8") as file:
+        file.write("SOLAR INVERTER Q1-Q2 AUDIT LOG\n")
+        file.write(f"Generation records checked: {state['total']}\n")
+        file.write(f"Valid generation records: {state['valid']}\n")
+        file.write(f"Clean daylight records: {len(clean)}\n")
+        file.write(f"Missing daylight intervals: {missing_count}\n")
+        file.write(f"Intervals without weather evidence: {unverified_count}\n")
+        file.write(f"Zero-output daylight readings: {len(zero_output)}\n")
+        file.write(f"Continuous zero-output periods: {len(zero_periods)}\n")
+        file.write(f"Total faults logged: {len(state['faults'])}\n\n")
+        for fault in state["faults"]:
+            file.write(fault +"\n")
+
+    print("Q1-Q2 total audit audit entries :", len(state["faults"]))
+    print("Updated audit file:",audit_path)
+
+    with open(csv_path,"r" , newline="", encoding="utf-8")as file:
+        reader= csv.DictReader(file)
+        headers_ok = reader.fieldnames ==COLUMNS
+        exported_rows = sum(1 for row in reader)
+
+    print("\n Q2 Final Verification")
+    print("Exported CSV rows:",exported_rows)
+    print("Expected rows:", len(clean))
+
+    if headers_ok and exported_rows == len(clean):
+        print("CSV verification : PASSED")
+    else:
+        print("CSV verification: FAILED")
+        raise ValueError("Clean CSV verifcation failed")
+
+
+
 if __name__ == "__main__":
-        process_solar_data(
-            BASE / "data/raw/Plant_1_Generation_Data.csv",
-            BASE / "data/raw/Plant_1_Weather_Sensor_Data.csv",
-            BASE / "data/processed",
-    )
-                
-                
-                
-                
-
-        
-
-
-
-
-
-                                         
+        state = process_solar_data(
+            BASE /"data/raw/Plant_1_Generation_Data.csv",
+            BASE /"data/raw/Plant_1_Weather_Sensor_Data.csv",
+            BASE /"data/processed",)
+        complete_q2(state,BASE /"data/processed")
