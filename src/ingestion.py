@@ -146,7 +146,7 @@ def complete_q2(state, output_dir):
     for (plant,inverter),times in zero_by_inverter.items():
         times.sort()
         start = previous = times[0]
-        count =1
+        count = 1
         for current in times[1:]:
             if current - previous ==STEP:
                 count +=1
@@ -156,7 +156,7 @@ def complete_q2(state, output_dir):
                 start,count = current,1
             previous=current
 
-    if count>=3:
+        if count>=3:
 
                 zero_periods.append((plant,inverter,start,previous,count))
     for plant,inverter,start,end,count in zero_periods:
