@@ -10,6 +10,7 @@ from src.ingestion import (
     complete_q2,
     SolarInverterDiagnostics,
 )
+from src.visualizer import generate_visualizations
 from src.analyzer import (
     calculate_raw_ratio,
     detect_high_temprature,
@@ -121,8 +122,15 @@ def main():
         f.write(f"Q6 R-squared: {float(r2):.4f}\n")
         f.write(f"Q7 missing intervals: {int(missing['MISSING_INTERVALS'].sum())}\n")
 
-    print("\nSTEP 5: Analysis files saved to", report_dir)
-    print("Q1-Q9 pipeline completed successfully.")
+    print("\nSTEP 5: Generating Q10-Q12 visualizations")
+    visualization_files = generate_visualizations(
+        data,
+        report_dir=report_dir
+    )
+    print("\nSTEP 6: Analysis and visualization files saved to", report_dir)
+    for question, output_path in visualization_files.items():
+        print(f"{question}: {output_path}")
+    print("Q1-Q12 pipeline completed successfully.")
 
 
 if __name__ == "__main__":
